@@ -5,6 +5,10 @@ on:
   repository_dispatch:
     types: [run_coinglass]
 
+concurrency:
+  group: zecusdt-scanner-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   run-scanner:
     runs-on: ubuntu-latest
@@ -33,7 +37,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zecusdt-screenshots
-          path: screenshot/*.png
+          path: |
+            screenshot/*.png
+            error_gemini_upload.png
           if-no-files-found: ignore
           retention-days: 7
 
