@@ -44,14 +44,20 @@ async def select_timeframe(page, tf: str) -> bool:
 
 
 async def refresh_chart(page) -> None:
-    await page.mouse.move(1200, 574, steps=5)
-    for _ in range(50):
+    await page.mouse.move(1000, 574, steps=5)
+
+    # Zoom out to load historical data
+    for _ in range(35):
         await page.mouse.wheel(0, 60)
         await page.wait_for_timeout(40)
+
     await page.wait_for_timeout(1500)
-    for _ in range(50):
+
+    # Zoom back in moderately so candles aren't over-zoomed
+    for _ in range(25):
         await page.mouse.wheel(0, -60)
-        await page.wait_for_timeout(20)
+        await page.wait_for_timeout(25)
+
     await page.mouse.move(0, 0, steps=3)
     await page.wait_for_timeout(1000)
 
