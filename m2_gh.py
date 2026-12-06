@@ -27,6 +27,7 @@ def restore_gemini_auth() -> None:
 
 
 def format_trade_output(text: str) -> str:
+    """Parses and formats direct and alternative trades from the model output."""
     ordered_keys = [
         "Direction",
         "Entry Range",
@@ -108,6 +109,7 @@ def format_trade_output(text: str) -> str:
 
 
 def get_prompt_editor(page):
+    """Finds the Gemini rich-text / textarea input box."""
     selectors = [
         'div.ql-editor[contenteditable="true"]',
         'div[contenteditable="true"][role="textbox"]',
@@ -121,7 +123,23 @@ def get_prompt_editor(page):
     return page.locator('div[contenteditable="true"]').last
 
 
+def close_image_viewer_if_open(page):
+    """Closes the fullscreen image preview modal if it opened."""
+    back_btns = page.locator('button[aria-label*="back" i], button[aria-label*="close" i]')
+    for i in range(back_btns.count()):
+        btn = back_btns.nth(i)
+        try:
+            box = btn.bounding_box()
+            if btn.is_visible() and box and box["y"] < 100 and box["x"] < 150:
+                btn.click()
+                page.wait_for_timeout(600)
+                return
+        except Exception:
+            continue
+
+
 def get_assistant_messages(page):
+    """Finds rendered assistant response containers in Gemini."""
     selectors = [
         "model-response .markdown",
         "message-content .markdown",
@@ -135,34 +153,12 @@ def get_assistant_messages(page):
     return page.locator("model-response")
 
 
-def find_visible_upload_menu_item(page):
-    menu_selectors = [
-        'gem-menu-item[role="menuitem"][aria-label*="Upload files" i]',
-        '[role="menuitem"][aria-label*="Upload files" i]',
-        '[role="menuitem"]',
-        "button",
-    ]
-    for sel in menu_selectors:
-        loc = page.locator(sel)
-        for i in range(loc.count()):
-            item = loc.nth(i)
-            try:
-                if item.is_visible():
-                    txt = (item.inner_text() or "").strip()
-                    aria = (item.get_attribute("aria-label") or "").strip()
-                    if re.search(r"upload files", f"{txt} {aria}", re.IGNORECASE):
-                        return item
-            except Exception:
-                continue
-    return None
-
-
-def find_visible_plus_button(page):
+def find_bottom_plus_button(page):
+    """Finds the visible '+' / 'Upload and tools' button in the composer."""
     candidates = [
         page.locator('button[aria-label="Upload and tools"]'),
         page.locator('button[aria-label*="upload" i]'),
         page.locator('button[aria-label*="add" i]'),
-        page.locator('button[aria-label*="plus" i]'),
         page.locator('button:has(mat-icon[fonticon="plus"])'),
         page.locator("button").filter(has_text=re.compile(r"^\s*\+\s*$")),
     ]
@@ -186,13 +182,30 @@ def find_visible_plus_button(page):
 
 
 def upload_screenshots(page, editor, files_to_upload: list[str]) -> None:
-    page.keyboard.press("Escape")
-    page.wait_for_timeout(300)
+    """Opens '+' menu if needed, clicks 'Upload files', and attaches all files."""
+    close_image_viewer_if_open(page)
 
-    upload_menu_item = find_visible_upload_menu_item(page)
+    menu_selectors = [
+        'gem-menu-item[role="menuitem"][aria-label*="Upload files" i]',
+        '[role="menuitem"][aria-label*="Upload files" i]',
+    ]
 
-    if upload_menu_item is None:
-        plus_btn = find_visible_plus_button(page)
+    def get_visible_upload_item():
+        for sel in menu_selectors:
+            loc = page.locator(sel)
+            for i in range(loc.count()):
+                item = loc.nth(i)
+                try:
+                    if item.is_visible():
+                        return item
+                except Exception:
+                    continue
+        return None
+
+    target_item = get_visible_upload_item()
+
+    if target_item is None:
+        plus_btn = find_bottom_plus_button(page)
         if plus_btn is not None:
             plus_btn.scroll_into_view_if_needed()
             if plus_btn.get_attribute("aria-expanded") != "true":
@@ -205,17 +218,24 @@ def upload_screenshots(page, editor, files_to_upload: list[str]) -> None:
                 page.wait_for_timeout(800)
 
         for _ in range(20):
-            upload_menu_item = find_visible_upload_menu_item(page)
-            if upload_menu_item is not None:
+            target_item = get_visible_upload_item()
+            if target_item is not None:
                 break
             page.wait_for_timeout(500)
 
-    if upload_menu_item is None:
-        raise RuntimeError("Could not find a visible 'Upload files' menu item.")
+    if target_item is not None:
+        with page.expect_file_chooser(timeout=15000) as fc_info:
+            target_item.click()
+        fc_info.value.set_files(files_to_upload)
+        return
 
-    with page.expect_file_chooser(timeout=15000) as fc_info:
-        upload_menu_item.click()
-    fc_info.value.set_files(files_to_upload)
+    # Fallback if menu item didn't expose role="menuitem": click file input directly
+    file_inputs = page.locator('input[type="file"]')
+    if file_inputs.count() > 0:
+        file_inputs.first.set_input_files(files_to_upload)
+        return
+
+    raise RuntimeError("Could not find a visible 'Upload files' menu item or file input.")
 
 
 def run_gemini_analysis() -> None:
@@ -225,7 +245,8 @@ def run_gemini_analysis() -> None:
         raise FileNotFoundError(f"Screenshot folder missing: {SCREENSHOT_DIR}")
 
     raw_files = [
-        f for f in SCREENSHOT_DIR.iterdir()
+        f
+        for f in SCREENSHOT_DIR.iterdir()
         if f.is_file() and f.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
     ]
     raw_files.sort(key=lambda p: (TIMEFRAME_ORDER.get(p.name.lower(), 99), p.name.lower()))
@@ -233,6 +254,10 @@ def run_gemini_analysis() -> None:
 
     if not files_to_upload:
         raise RuntimeError("No screenshot files found to upload.")
+
+    print("Files selected for upload:")
+    for fp in files_to_upload:
+        print(f"  - {fp}")
 
     with sync_playwright() as p:
         browser = p.chromium.launch(
@@ -242,10 +267,12 @@ def run_gemini_analysis() -> None:
                 "--disable-setuid-sandbox",
                 "--disable-dev-shm-usage",
                 "--disable-blink-features=AutomationControlled",
+                "--disable-infobars",
             ],
+            ignore_default_args=["--enable-automation"],
         )
         context = browser.new_context(
-            viewport={"width": 1600, "height": 1000},
+            viewport={"width": 1920, "height": 1080},
             storage_state=str(AUTH_FILE) if AUTH_FILE.exists() else None,
         )
         page = context.new_page()
@@ -253,17 +280,20 @@ def run_gemini_analysis() -> None:
         try:
             page.goto(TARGET_URL, wait_until="domcontentloaded", timeout=90000)
             page.wait_for_timeout(3000)
+            close_image_viewer_if_open(page)
 
             editor = get_prompt_editor(page)
             editor.wait_for(state="visible", timeout=30000)
 
-            # Attach skill
+            # Attach skill first
             editor.click()
             page.keyboard.type(SKILL_TAG, delay=40)
             page.wait_for_timeout(1200)
+
             skill_option = page.locator(
                 '[role="option"], [role="listbox"] button, mat-option, gem-menu-item'
             ).filter(has_text=re.compile(r"zecusdt-multi-timeframe-analyst", re.IGNORECASE)).first
+
             if skill_option.count() > 0 and skill_option.is_visible():
                 skill_option.click()
                 page.wait_for_timeout(600)
@@ -271,14 +301,20 @@ def run_gemini_analysis() -> None:
                 page.keyboard.press("Enter")
                 page.wait_for_timeout(600)
 
-            # Upload screenshots
+            close_image_viewer_if_open(page)
+
+            # Upload all screenshots
             upload_screenshots(page, editor, files_to_upload)
+            print(f"Uploaded {len(files_to_upload)} files.")
             page.wait_for_timeout(5000)
 
             old_response_text = ""
-            msgs = get_assistant_messages(page)
-            if msgs.count() > 0:
-                old_response_text = msgs.last.inner_text().strip()
+            try:
+                msgs = get_assistant_messages(page)
+                if msgs.count() > 0:
+                    old_response_text = msgs.last.inner_text().strip()
+            except Exception:
+                pass
 
             send_btn = page.locator('button[aria-label="Send message"]').last
             for _ in range(15):
@@ -289,34 +325,44 @@ def run_gemini_analysis() -> None:
             if send_btn.count() > 0 and send_btn.is_enabled():
                 send_btn.click()
             else:
+                editor = get_prompt_editor(page)
                 editor.click()
                 page.keyboard.press("Enter")
 
+            print("Waiting for new Gemini response to generate...")
             start_time = time.time()
             new_response_text = ""
             last_text = ""
             stable_count = 0
 
             while time.time() - start_time < 120:
-                msgs = get_assistant_messages(page)
-                if msgs.count() > 0:
-                    current_text = msgs.last.inner_text().strip()
-                    if current_text and current_text != old_response_text:
-                        if current_text == last_text:
-                            stable_count += 1
-                            if stable_count >= 3:
-                                new_response_text = current_text
-                                break
-                        else:
-                            stable_count = 0
-                            last_text = current_text
+                try:
+                    msgs = get_assistant_messages(page)
+                    if msgs.count() > 0:
+                        current_text = msgs.last.inner_text().strip()
+                        if current_text and current_text != old_response_text:
+                            if current_text == last_text:
+                                stable_count += 1
+                                if stable_count >= 3:
+                                    new_response_text = current_text
+                                    break
+                            else:
+                                stable_count = 0
+                                last_text = current_text
+                except Exception:
+                    pass
                 time.sleep(1)
 
             if not new_response_text:
                 raise RuntimeError("Timed out waiting for Gemini response.")
 
             formatted_response = format_trade_output(new_response_text)
+            print("\n" + "=" * 40)
+            print("NEW GEMINI RESPONSE OUTPUT:")
+            print("=" * 40)
             print(formatted_response)
+            print("=" * 40 + "\n")
+
             m3_gh.send_telegram_signal(formatted_response)
         except Exception:
             try:
