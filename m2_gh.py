@@ -1,10 +1,16 @@
 import base64
 import os
+import random
 import re
 import time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 import m3_gh
+
+try:
+    from playwright_stealth import stealth_sync
+except ImportError:
+    stealth_sync = None
 
 TIMEFRAME_ORDER = {
     "15m.png": 1,
@@ -17,6 +23,51 @@ TARGET_URL = "https://gemini.google.com/app/18c1ee76d6206eea"
 SKILL_TAG = "@zecusdt-multi-timeframe-analyst"
 AUTH_FILE = Path("gemini_auth.json")
 SCREENSHOT_DIR = Path("screenshot")
+
+USER_AGENTS = [
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+]
+
+STEALTH_INIT_SCRIPT = """
+Object.defineProperty(navigator, 'webdriver', {
+    get: () => undefined,
+});
+Object.defineProperty(navigator, 'languages', {
+    get: () => ['en-US', 'en'],
+});
+Object.defineProperty(navigator, 'plugins', {
+    get: () => [1, 2, 3, 4, 5],
+});
+window.chrome = window.chrome || {
+    runtime: {},
+    loadTimes: function() {},
+    csi: function() {},
+    app: {},
+};
+const originalQuery = window.navigator.permissions.query;
+window.navigator.permissions.query = (parameters) => (
+    parameters.name === 'notifications'
+        ? Promise.resolve({ state: Notification.permission })
+        : originalQuery(parameters)
+);
+"""
+
+
+def human_sleep(min_sec: float = 0.25, max_sec: float = 0.85) -> None:
+    time.sleep(random.uniform(min_sec, max_sec))
+
+
+def human_click(page, locator) -> None:
+    locator.scroll_into_view_if_needed()
+    box = locator.bounding_box()
+    if box and box["width"] > 0 and box["height"] > 0:
+        target_x = box["x"] + box["width"] * random.uniform(0.25, 0.75)
+        target_y = box["y"] + box["height"] * random.uniform(0.25, 0.75)
+        page.mouse.move(target_x, target_y, steps=random.randint(6, 14))
+        human_sleep(0.08, 0.22)
+    locator.click()
 
 
 def restore_gemini_auth() -> None:
@@ -187,7 +238,7 @@ def find_visible_plus_button(page):
 
 def upload_screenshots(page, editor, files_to_upload: list[str]) -> None:
     page.keyboard.press("Escape")
-    page.wait_for_timeout(300)
+    page.wait_for_timeout(random.randint(250, 420))
 
     upload_menu_item = find_visible_upload_menu_item(page)
 
@@ -196,25 +247,26 @@ def upload_screenshots(page, editor, files_to_upload: list[str]) -> None:
         if plus_btn is not None:
             plus_btn.scroll_into_view_if_needed()
             if plus_btn.get_attribute("aria-expanded") != "true":
-                plus_btn.click()
-                page.wait_for_timeout(800)
+                human_click(page, plus_btn)
+                page.wait_for_timeout(random.randint(650, 1050))
         else:
             box = editor.bounding_box()
             if box:
+                page.mouse.move(box["x"] - 35, box["y"] + box["height"] / 2, steps=8)
                 page.mouse.click(box["x"] - 35, box["y"] + box["height"] / 2)
-                page.wait_for_timeout(800)
+                page.wait_for_timeout(random.randint(650, 1050))
 
         for _ in range(20):
             upload_menu_item = find_visible_upload_menu_item(page)
             if upload_menu_item is not None:
                 break
-            page.wait_for_timeout(500)
+            page.wait_for_timeout(random.randint(420, 620))
 
     if upload_menu_item is None:
         raise RuntimeError("Could not find a visible 'Upload files' menu item.")
 
     with page.expect_file_chooser(timeout=15000) as fc_info:
-        upload_menu_item.click()
+        human_click(page, upload_menu_item)
     fc_info.value.set_files(files_to_upload)
 
 
@@ -242,38 +294,52 @@ def run_gemini_analysis() -> None:
                 "--disable-setuid-sandbox",
                 "--disable-dev-shm-usage",
                 "--disable-blink-features=AutomationControlled",
+                "--disable-features=IsolateOrigins,site-per-process",
+                "--lang=en-US,en",
             ],
         )
         context = browser.new_context(
-            viewport={"width": 1600, "height": 1000},
+            viewport={
+                "width": random.randint(1560, 1680),
+                "height": random.randint(960, 1050),
+            },
+            user_agent=random.choice(USER_AGENTS),
+            locale="en-US",
+            timezone_id="Asia/Kolkata",
             storage_state=str(AUTH_FILE) if AUTH_FILE.exists() else None,
         )
+        context.add_init_script(STEALTH_INIT_SCRIPT)
         page = context.new_page()
+        if stealth_sync is not None:
+            stealth_sync(page)
 
         try:
             page.goto(TARGET_URL, wait_until="domcontentloaded", timeout=90000)
-            page.wait_for_timeout(3000)
+            page.wait_for_timeout(random.randint(2600, 3800))
 
             editor = get_prompt_editor(page)
             editor.wait_for(state="visible", timeout=30000)
 
             # Attach skill
-            editor.click()
-            page.keyboard.type(SKILL_TAG, delay=40)
-            page.wait_for_timeout(1200)
+            human_click(page, editor)
+            for ch in SKILL_TAG:
+                page.keyboard.type(ch, delay=random.randint(25, 65))
+                if random.random() < 0.08:
+                    human_sleep(0.05, 0.14)
+            page.wait_for_timeout(random.randint(1050, 1550))
             skill_option = page.locator(
                 '[role="option"], [role="listbox"] button, mat-option, gem-menu-item'
             ).filter(has_text=re.compile(r"zecusdt-multi-timeframe-analyst", re.IGNORECASE)).first
             if skill_option.count() > 0 and skill_option.is_visible():
-                skill_option.click()
-                page.wait_for_timeout(600)
+                human_click(page, skill_option)
+                page.wait_for_timeout(random.randint(500, 800))
             else:
                 page.keyboard.press("Enter")
-                page.wait_for_timeout(600)
+                page.wait_for_timeout(random.randint(500, 800))
 
             # Upload screenshots
             upload_screenshots(page, editor, files_to_upload)
-            page.wait_for_timeout(5000)
+            page.wait_for_timeout(random.randint(4600, 5800))
 
             old_response_text = ""
             msgs = get_assistant_messages(page)
@@ -284,12 +350,12 @@ def run_gemini_analysis() -> None:
             for _ in range(15):
                 if send_btn.count() > 0 and send_btn.is_enabled():
                     break
-                page.wait_for_timeout(500)
+                page.wait_for_timeout(random.randint(420, 620))
 
             if send_btn.count() > 0 and send_btn.is_enabled():
-                send_btn.click()
+                human_click(page, send_btn)
             else:
-                editor.click()
+                human_click(page, editor)
                 page.keyboard.press("Enter")
 
             start_time = time.time()
