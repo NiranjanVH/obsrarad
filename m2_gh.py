@@ -135,35 +135,23 @@ def get_assistant_messages(page):
     return page.locator("model-response")
 
 
-def is_item_enabled(item) -> bool:
-    try:
-        if not item.is_visible():
-            return False
-        aria_disabled = (item.get_attribute("aria-disabled") or "").lower()
-        disabled_attr = item.get_attribute("disabled")
-        if aria_disabled == "true" or disabled_attr is not None:
-            return False
-        return item.is_enabled()
-    except Exception:
-        return False
-
-
-def find_upload_menu_item(page, require_enabled: bool = False):
+def find_visible_upload_menu_item(page):
     menu_selectors = [
-        '[data-test-id="local-images-files-uploader-button"]',
         'gem-menu-item[role="menuitem"][aria-label*="Upload files" i]',
         '[role="menuitem"][aria-label*="Upload files" i]',
+        '[role="menuitem"]',
+        "button",
     ]
     for sel in menu_selectors:
         loc = page.locator(sel)
         for i in range(loc.count()):
             item = loc.nth(i)
             try:
-                if not item.is_visible():
-                    continue
-                if require_enabled and not is_item_enabled(item):
-                    continue
-                return item
+                if item.is_visible():
+                    txt = (item.inner_text() or "").strip()
+                    aria = (item.get_attribute("aria-label") or "").strip()
+                    if re.search(r"upload files", f"{txt} {aria}", re.IGNORECASE):
+                        return item
             except Exception:
                 continue
     return None
@@ -198,7 +186,10 @@ def find_visible_plus_button(page):
 
 
 def upload_screenshots(page, editor, files_to_upload: list[str]) -> None:
-    upload_menu_item = find_upload_menu_item(page, require_enabled=False)
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(300)
+
+    upload_menu_item = find_visible_upload_menu_item(page)
 
     if upload_menu_item is None:
         plus_btn = find_visible_plus_button(page)
@@ -214,7 +205,7 @@ def upload_screenshots(page, editor, files_to_upload: list[str]) -> None:
                 page.wait_for_timeout(800)
 
         for _ in range(20):
-            upload_menu_item = find_upload_menu_item(page, require_enabled=False)
+            upload_menu_item = find_visible_upload_menu_item(page)
             if upload_menu_item is not None:
                 break
             page.wait_for_timeout(500)
@@ -222,19 +213,8 @@ def upload_screenshots(page, editor, files_to_upload: list[str]) -> None:
     if upload_menu_item is None:
         raise RuntimeError("Could not find a visible 'Upload files' menu item.")
 
-    # Wait until the menu item becomes enabled (not disabled="true" / aria-disabled="true")
-    enabled_item = None
-    for _ in range(30):
-        enabled_item = find_upload_menu_item(page, require_enabled=True)
-        if enabled_item is not None:
-            break
-        page.wait_for_timeout(500)
-
-    if enabled_item is None:
-        raise RuntimeError("'Upload files' menu item remained disabled.")
-
     with page.expect_file_chooser(timeout=15000) as fc_info:
-        enabled_item.click()
+        upload_menu_item.click()
     fc_info.value.set_files(files_to_upload)
 
 
@@ -286,10 +266,10 @@ def run_gemini_analysis() -> None:
             ).filter(has_text=re.compile(r"zecusdt-multi-timeframe-analyst", re.IGNORECASE)).first
             if skill_option.count() > 0 and skill_option.is_visible():
                 skill_option.click()
-                page.wait_for_timeout(800)
+                page.wait_for_timeout(600)
             else:
                 page.keyboard.press("Enter")
-                page.wait_for_timeout(800)
+                page.wait_for_timeout(600)
 
             # Upload screenshots
             upload_screenshots(page, editor, files_to_upload)
