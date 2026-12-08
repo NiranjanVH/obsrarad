@@ -20,7 +20,7 @@ TIMEFRAME_ORDER = {
     "1d.png": 5,
 }
 TARGET_URL = "https://gemini.google.com/app/18c1ee76d6206eea"
-SKILL_TAG = "@zecusdt-multi-timeframe-analyst"
+SKILL_TAG = "@btcusdt-multi-timeframe-analyst"
 AUTH_FILE = Path("gemini_auth.json")
 SCREENSHOT_DIR = Path("screenshot")
 
@@ -329,7 +329,7 @@ def run_gemini_analysis() -> None:
             page.wait_for_timeout(random.randint(1050, 1550))
             skill_option = page.locator(
                 '[role="option"], [role="listbox"] button, mat-option, gem-menu-item'
-            ).filter(has_text=re.compile(r"zecusdt-multi-timeframe-analyst", re.IGNORECASE)).first
+            ).filter(has_text=re.compile(r"btcusdt-multi-timeframe-analyst", re.IGNORECASE)).first
             if skill_option.count() > 0 and skill_option.is_visible():
                 human_click(page, skill_option)
                 page.wait_for_timeout(random.randint(500, 800))
