@@ -54,7 +54,7 @@ async def refresh_chart(page) -> None:
     await page.wait_for_timeout(1500)
 
     # Zoom back in only slightly so candles stay zoomed out / readable
-    for _ in range(8):
+    for _ in range(15):
         await page.mouse.wheel(0, -60)
         await page.wait_for_timeout(30)
 
