@@ -1,3 +1,4 @@
+
 name: ZECUSDT Multi-Timeframe Gemini Signal
 
 on:
@@ -12,6 +13,8 @@ concurrency:
 jobs:
   run-scanner:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -39,7 +42,7 @@ jobs:
           name: zecusdt-screenshots
           path: |
             screenshot/*.png
-            error_gemini_upload.png
+            error/error_gemini_upload.png
           if-no-files-found: ignore
           retention-days: 7
 
@@ -48,4 +51,5 @@ jobs:
           GEMINI_AUTH_BASE64: ${{ secrets.GEMINI_AUTH_BASE64 }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        timeout-minutes: 8
         run: python m2_gh.py
