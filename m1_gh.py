@@ -19,6 +19,23 @@ def restore_coinglass_auth() -> None:
         print("Restored coinglass_auth.json from COINGLASS_AUTH_BASE64.")
 
 
+async def collapse_side_panel(page) -> None:
+    collapse_btn = page.locator("button.DockArea_collapse__zY9uj, button[aria-label='Collapse']").first
+    separator = page.locator("[data-dock='side'] [role='separator']").first
+
+    try:
+        if await separator.count() > 0:
+            val_now = await separator.get_attribute("aria-valuenow")
+            if val_now is not None and float(val_now) <= 10:
+                return
+    except Exception:
+        pass
+
+    if await collapse_btn.count() > 0 and await collapse_btn.is_visible():
+        await collapse_btn.click()
+        await page.wait_for_timeout(800)
+
+
 async def select_timeframe(page, tf: str) -> bool:
     btn = page.get_by_role("button", name=tf, exact=True)
     if await btn.count() > 0 and await btn.first.is_visible():
@@ -43,6 +60,14 @@ async def select_timeframe(page, tf: str) -> bool:
     return False
 
 
+async def pan_chart_left(page) -> None:
+    await page.mouse.move(900, 420, steps=5)
+    await page.mouse.down()
+    await page.mouse.move(1350, 420, steps=15)
+    await page.mouse.up()
+    await page.wait_for_timeout(800)
+
+
 async def refresh_chart(page) -> None:
     await page.mouse.move(1000, 574, steps=5)
 
@@ -57,6 +82,8 @@ async def refresh_chart(page) -> None:
     for _ in range(15):
         await page.mouse.wheel(0, -60)
         await page.wait_for_timeout(30)
+
+    await pan_chart_left(page)
 
     await page.mouse.move(0, 0, steps=3)
     await page.wait_for_timeout(1000)
@@ -84,9 +111,12 @@ async def run_capture() -> None:
         await page.goto(URL, wait_until="domcontentloaded", timeout=90000)
         await page.wait_for_timeout(10000)
 
+        await collapse_side_panel(page)
+
         for tf in TIMEFRAMES:
             print(f"Capturing timeframe: {tf}")
             await select_timeframe(page, tf)
+            await collapse_side_panel(page)
             await refresh_chart(page)
             out_path = SCREENSHOT_DIR / f"{tf}.png"
             await page.screenshot(path=str(out_path), full_page=False)
