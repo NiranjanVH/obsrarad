@@ -21,27 +21,35 @@ def restore_coinglass_auth() -> None:
 
 
 async def collapse_side_panel(page) -> None:
-    collapse_btn = page.locator("button.DockArea_collapse__zY9uj, button[aria-label='Collapse']").first
-    separator = page.locator("[data-dock='side'] [role='separator']").first
-
-    try:
-        if await separator.count() > 0:
-            val_now = await separator.get_attribute("aria-valuenow")
-            if val_now is not None and float(val_now) <= 10:
-                return
-    except Exception:
-        pass
-
-    if await collapse_btn.count() > 0 and await collapse_btn.is_visible():
-        await collapse_btn.click()
-        await page.wait_for_timeout(800)
+    for _ in range(3):
+        collapsed = await page.evaluate(
+            """() => {
+                const sep = document.querySelector("[data-dock='side'] [role='separator']");
+                if (sep && Number(sep.getAttribute("aria-valuenow")) <= 10) {
+                    return true;
+                }
+                const btn = document.querySelector("button.DockArea_collapse__zY9uj, button[aria-label='Collapse'], button[title='Collapse']");
+                if (btn) {
+                    btn.click();
+                    return false;
+                }
+                const dock = document.querySelector("[data-dock='side']");
+                if (dock && dock.offsetWidth > 10) {
+                    dock.style.display = "none";
+                }
+                return true;
+            }"""
+        )
+        await page.wait_for_timeout(500)
+        if collapsed:
+            break
 
 
 async def select_timeframe(page, tf: str) -> bool:
     btn = page.get_by_role("button", name=tf, exact=True)
     if await btn.count() > 0 and await btn.first.is_visible():
         await btn.first.click()
-        await page.wait_for_timeout(3000)
+        await page.wait_for_timeout(3500)
         return True
 
     clicked = await page.evaluate(
@@ -54,7 +62,7 @@ async def select_timeframe(page, tf: str) -> bool:
         tf,
     )
     if clicked:
-        await page.wait_for_timeout(3000)
+        await page.wait_for_timeout(3500)
         return True
 
     print(f"[!] Could not select timeframe {tf}")
@@ -62,9 +70,9 @@ async def select_timeframe(page, tf: str) -> bool:
 
 
 async def pan_chart_left(page) -> None:
-    await page.mouse.move(900, 420, steps=5)
+    await page.mouse.move(850, 420, steps=5)
     await page.mouse.down()
-    await page.mouse.move(1350, 420, steps=15)
+    await page.mouse.move(1450, 420, steps=20)
     await page.mouse.up()
     await page.wait_for_timeout(800)
 
@@ -72,14 +80,12 @@ async def pan_chart_left(page) -> None:
 async def refresh_chart(page) -> None:
     await page.mouse.move(1000, 574, steps=5)
 
-    # Zoom out gently to load history
     for _ in range(15):
         await page.mouse.wheel(0, 60)
         await page.wait_for_timeout(50)
 
     await page.wait_for_timeout(1500)
 
-    # Zoom back in only slightly so candles stay zoomed out / readable
     for _ in range(15):
         await page.mouse.wheel(0, -60)
         await page.wait_for_timeout(30)
@@ -102,7 +108,7 @@ async def run_capture() -> None:
                 "--disable-setuid-sandbox",
                 "--disable-dev-shm-usage",
                 "--disable-blink-features=AutomationControlled",
-                "--force-device-scale-factor=2",
+                f"--force-device-scale-factor={DEVICE_SCALE_FACTOR}",
                 "--high-dpi-support=1",
                 "--font-render-hinting=none",
             ],
@@ -123,6 +129,7 @@ async def run_capture() -> None:
             await select_timeframe(page, tf)
             await collapse_side_panel(page)
             await refresh_chart(page)
+            await collapse_side_panel(page)
             out_path = SCREENSHOT_DIR / f"{tf}.png"
             await page.screenshot(path=str(out_path), full_page=False, scale="device")
             print(f"Saved {out_path}")
