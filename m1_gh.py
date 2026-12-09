@@ -6,11 +6,10 @@ from playwright.async_api import async_playwright
 from playwright_stealth import Stealth
 
 URL = "https://legend.coinglass.com/chart/2kvE647a"
-TIMEFRAMES = ["5m", "15m", "30m", "1H", "4H", "1D"]
+TIMEFRAMES = ["15m", "30m", "1H", "4H", "1D"]
 SCREENSHOT_DIR = Path("screenshot")
 AUTH_FILE = Path("coinglass_auth.json")
 VIEWPORT = {"width": 2400, "height": 1148}
-DEVICE_SCALE_FACTOR = 2
 
 
 def restore_coinglass_auth() -> None:
@@ -40,7 +39,7 @@ async def collapse_side_panel(page) -> None:
                 return true;
             }"""
         )
-        await page.wait_for_timeout(200)
+        await page.wait_for_timeout(250)
         if collapsed:
             break
 
@@ -49,7 +48,7 @@ async def select_timeframe(page, tf: str) -> bool:
     btn = page.get_by_role("button", name=tf, exact=True)
     if await btn.count() > 0 and await btn.first.is_visible():
         await btn.first.click()
-        await page.wait_for_timeout(1200)
+        await page.wait_for_timeout(1500)
         return True
 
     clicked = await page.evaluate(
@@ -62,7 +61,7 @@ async def select_timeframe(page, tf: str) -> bool:
         tf,
     )
     if clicked:
-        await page.wait_for_timeout(1200)
+        await page.wait_for_timeout(1500)
         return True
 
     print(f"[!] Could not select timeframe {tf}")
@@ -70,30 +69,30 @@ async def select_timeframe(page, tf: str) -> bool:
 
 
 async def pan_chart_left(page) -> None:
-    await page.mouse.move(850, 420, steps=2)
+    await page.mouse.move(950, 380, steps=3)
     await page.mouse.down()
-    await page.mouse.move(1450, 420, steps=5)
+    await page.mouse.move(1300, 380, steps=6)
     await page.mouse.up()
-    await page.wait_for_timeout(250)
+    await page.wait_for_timeout(300)
 
 
 async def refresh_chart(page) -> None:
-    await page.mouse.move(1000, 574, steps=2)
+    await page.mouse.move(1100, 380, steps=3)
 
-    for _ in range(8):
-        await page.mouse.wheel(0, 120)
+    for _ in range(10):
+        await page.mouse.wheel(0, 80)
+        await page.wait_for_timeout(25)
+
+    await page.wait_for_timeout(600)
+
+    for _ in range(6):
+        await page.mouse.wheel(0, -80)
         await page.wait_for_timeout(20)
-
-    await page.wait_for_timeout(500)
-
-    for _ in range(8):
-        await page.mouse.wheel(0, -120)
-        await page.wait_for_timeout(15)
 
     await pan_chart_left(page)
 
-    await page.mouse.move(0, 0, steps=1)
-    await page.wait_for_timeout(250)
+    await page.mouse.move(0, 0, steps=2)
+    await page.wait_for_timeout(300)
 
 
 async def run_capture() -> None:
@@ -108,19 +107,17 @@ async def run_capture() -> None:
                 "--disable-setuid-sandbox",
                 "--disable-dev-shm-usage",
                 "--disable-blink-features=AutomationControlled",
-                f"--force-device-scale-factor={DEVICE_SCALE_FACTOR}",
-                "--high-dpi-support=1",
                 "--font-render-hinting=none",
             ],
         )
         context = await browser.new_context(
             viewport=VIEWPORT,
-            device_scale_factor=DEVICE_SCALE_FACTOR,
+            device_scale_factor=1,
             storage_state=str(AUTH_FILE) if AUTH_FILE.exists() else None,
         )
         page = await context.new_page()
         await page.goto(URL, wait_until="domcontentloaded", timeout=60000)
-        await page.wait_for_timeout(5000)
+        await page.wait_for_timeout(6000)
 
         await collapse_side_panel(page)
 
@@ -131,7 +128,7 @@ async def run_capture() -> None:
             await refresh_chart(page)
             await collapse_side_panel(page)
             out_path = SCREENSHOT_DIR / f"{tf}.png"
-            await page.screenshot(path=str(out_path), full_page=False, scale="device")
+            await page.screenshot(path=str(out_path), full_page=False)
             print(f"Saved {out_path}")
 
         await context.close()
