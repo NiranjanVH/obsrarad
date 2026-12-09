@@ -21,7 +21,7 @@ def restore_coinglass_auth() -> None:
 
 
 async def collapse_side_panel(page) -> None:
-    for _ in range(3):
+    for _ in range(2):
         collapsed = await page.evaluate(
             """() => {
                 const sep = document.querySelector("[data-dock='side'] [role='separator']");
@@ -40,7 +40,7 @@ async def collapse_side_panel(page) -> None:
                 return true;
             }"""
         )
-        await page.wait_for_timeout(500)
+        await page.wait_for_timeout(200)
         if collapsed:
             break
 
@@ -49,7 +49,7 @@ async def select_timeframe(page, tf: str) -> bool:
     btn = page.get_by_role("button", name=tf, exact=True)
     if await btn.count() > 0 and await btn.first.is_visible():
         await btn.first.click()
-        await page.wait_for_timeout(3500)
+        await page.wait_for_timeout(1200)
         return True
 
     clicked = await page.evaluate(
@@ -62,7 +62,7 @@ async def select_timeframe(page, tf: str) -> bool:
         tf,
     )
     if clicked:
-        await page.wait_for_timeout(3500)
+        await page.wait_for_timeout(1200)
         return True
 
     print(f"[!] Could not select timeframe {tf}")
@@ -70,30 +70,30 @@ async def select_timeframe(page, tf: str) -> bool:
 
 
 async def pan_chart_left(page) -> None:
-    await page.mouse.move(850, 420, steps=5)
+    await page.mouse.move(850, 420, steps=2)
     await page.mouse.down()
-    await page.mouse.move(1450, 420, steps=20)
+    await page.mouse.move(1450, 420, steps=5)
     await page.mouse.up()
-    await page.wait_for_timeout(800)
+    await page.wait_for_timeout(250)
 
 
 async def refresh_chart(page) -> None:
-    await page.mouse.move(1000, 574, steps=5)
+    await page.mouse.move(1000, 574, steps=2)
 
-    for _ in range(15):
-        await page.mouse.wheel(0, 60)
-        await page.wait_for_timeout(50)
+    for _ in range(8):
+        await page.mouse.wheel(0, 120)
+        await page.wait_for_timeout(20)
 
-    await page.wait_for_timeout(1500)
+    await page.wait_for_timeout(500)
 
-    for _ in range(15):
-        await page.mouse.wheel(0, -60)
-        await page.wait_for_timeout(30)
+    for _ in range(8):
+        await page.mouse.wheel(0, -120)
+        await page.wait_for_timeout(15)
 
     await pan_chart_left(page)
 
-    await page.mouse.move(0, 0, steps=3)
-    await page.wait_for_timeout(1000)
+    await page.mouse.move(0, 0, steps=1)
+    await page.wait_for_timeout(250)
 
 
 async def run_capture() -> None:
@@ -119,8 +119,8 @@ async def run_capture() -> None:
             storage_state=str(AUTH_FILE) if AUTH_FILE.exists() else None,
         )
         page = await context.new_page()
-        await page.goto(URL, wait_until="domcontentloaded", timeout=90000)
-        await page.wait_for_timeout(10000)
+        await page.goto(URL, wait_until="domcontentloaded", timeout=60000)
+        await page.wait_for_timeout(5000)
 
         await collapse_side_panel(page)
 
