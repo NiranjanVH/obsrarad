@@ -45,20 +45,41 @@ async def collapse_side_panel(page) -> None:
 
 
 async def select_timeframe(page, tf: str) -> bool:
-    btn = page.get_by_role("button", name=tf, exact=True)
-    if await btn.count() > 0 and await btn.first.is_visible():
-        await btn.first.click()
-        await page.wait_for_timeout(1500)
-        return True
+    candidates = [tf]
+    if tf.endswith("H") and len(tf) > 1 and tf[:-1].isdigit():
+        num = tf[:-1]
+        candidates.extend([f"{num}h", f"{int(num) * 60}"])
+    elif tf.endswith("m") and tf[:-1].isdigit():
+        candidates.append(tf[:-1])
+
+    for cand in candidates:
+        btn = page.get_by_role("button", name=cand, exact=False)
+        count = await btn.count()
+        for i in range(count):
+            el = btn.nth(i)
+            if await el.is_visible():
+                txt = ((await el.inner_text()) or "").strip().lower()
+                if txt == cand.lower():
+                    await el.click()
+                    await page.wait_for_timeout(1500)
+                    return True
 
     clicked = await page.evaluate(
-        """(targetTf) => {
-            const xpath = `//button[normalize-space()='${targetTf}'] | //div[normalize-space()='${targetTf}']`;
-            const el = document.evaluate(xpath, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
-            if (el) { el.click(); return true; }
+        """(cands) => {
+            const lowerCands = cands.map(c => c.toLowerCase());
+            const nodes = Array.from(document.querySelectorAll("button, div, span, a"));
+            for (const el of nodes) {
+                const rect = el.getBoundingClientRect();
+                if (rect.width === 0 || rect.height === 0 || rect.top > 160) continue;
+                const txt = (el.textContent || "").trim().toLowerCase();
+                if (lowerCands.includes(txt) && el.children.length <= 1) {
+                    el.click();
+                    return true;
+                }
+            }
             return false;
         }""",
-        tf,
+        candidates,
     )
     if clicked:
         await page.wait_for_timeout(1500)
