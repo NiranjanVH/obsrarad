@@ -6,7 +6,7 @@ from playwright.async_api import async_playwright
 from playwright_stealth import Stealth
 
 URL = "https://legend.coinglass.com/chart/2kvE647a"
-TIMEFRAMES = ["15m", "30m", "1H", "4H", "1D"]
+TIMEFRAMES = ["5m", "15m", "30m", "1H", "4H", "1D"]
 SCREENSHOT_DIR = Path("screenshot")
 AUTH_FILE = Path("coinglass_auth.json")
 VIEWPORT = {"width": 2400, "height": 1148}
