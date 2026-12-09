@@ -6,10 +6,11 @@ from playwright.async_api import async_playwright
 from playwright_stealth import Stealth
 
 URL = "https://legend.coinglass.com/chart/2kvE647a"
-TIMEFRAMES = ["15m", "30m", "1H", "4H", "1D"]
+TIMEFRAMES = ["5m", "15m", "30m", "1H", "4H", "1D"]
 SCREENSHOT_DIR = Path("screenshot")
 AUTH_FILE = Path("coinglass_auth.json")
 VIEWPORT = {"width": 2400, "height": 1148}
+DEVICE_SCALE_FACTOR = 2
 
 
 def restore_coinglass_auth() -> None:
@@ -101,10 +102,14 @@ async def run_capture() -> None:
                 "--disable-setuid-sandbox",
                 "--disable-dev-shm-usage",
                 "--disable-blink-features=AutomationControlled",
+                "--force-device-scale-factor=2",
+                "--high-dpi-support=1",
+                "--font-render-hinting=none",
             ],
         )
         context = await browser.new_context(
             viewport=VIEWPORT,
+            device_scale_factor=DEVICE_SCALE_FACTOR,
             storage_state=str(AUTH_FILE) if AUTH_FILE.exists() else None,
         )
         page = await context.new_page()
@@ -119,7 +124,7 @@ async def run_capture() -> None:
             await collapse_side_panel(page)
             await refresh_chart(page)
             out_path = SCREENSHOT_DIR / f"{tf}.png"
-            await page.screenshot(path=str(out_path), full_page=False)
+            await page.screenshot(path=str(out_path), full_page=False, scale="device")
             print(f"Saved {out_path}")
 
         await context.close()
