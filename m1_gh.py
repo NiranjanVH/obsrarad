@@ -11,15 +11,14 @@ SCREENSHOT_DIR = Path("screenshot")
 AUTH_FILE = Path("coinglass_auth.json")
 VIEWPORT = {"width": 2400, "height": 1148}
 
-# Negative delta_y zooms IN (larger, clearer candles like image_22fd26.jpg).
-# Positive delta_y zooms OUT (more candles). Adjust steps per TF if needed.
+# Negative delta_y zooms IN (larger candles); positive delta_y zooms OUT (more candles).
 TF_ZOOM_CONFIG = {
-    "5m":  {"wheel_steps": 0, "delta_y": -100, "pan_dx": 0},
+    "5m":  {"wheel_steps": 6, "delta_y": -100, "pan_dx": 0},
     "15m": {"wheel_steps": 3, "delta_y": -100, "pan_dx": 0},
     "30m": {"wheel_steps": 5, "delta_y": -100, "pan_dx": 0},
-    "1H":  {"wheel_steps": 7, "delta_y": -100, "pan_dx": 0},
-    "4H":  {"wheel_steps": 6, "delta_y": -100, "pan_dx": 0},
-    "1D":  {"wheel_steps": 8, "delta_y": -100, "pan_dx": 0},
+    "1H":  {"wheel_steps": 2, "delta_y": 100,  "pan_dx": 0},
+    "4H":  {"wheel_steps": 3, "delta_y": 100,  "pan_dx": 0},
+    "1D":  {"wheel_steps": 6, "delta_y": 100,  "pan_dx": 0},
 }
 
 
@@ -120,9 +119,8 @@ async def select_timeframe(page, tf: str) -> bool:
     return False
 
 
-async def frame_chart_like_5m(page, tf: str) -> None:
+async def frame_chart_like_30m(page, tf: str) -> None:
     cfg = TF_ZOOM_CONFIG.get(tf, {"wheel_steps": 0, "delta_y": -100, "pan_dx": 0})
-    # Hover inside the upper price chart area without double-clicking or pressing Alt+R
     chart_x, chart_y = 1100, 260
     await page.mouse.move(chart_x, chart_y, steps=3)
 
@@ -171,7 +169,7 @@ async def run_capture() -> None:
             print(f"Capturing timeframe: {tf}")
             await select_timeframe(page, tf)
             await collapse_side_panel(page)
-            await frame_chart_like_5m(page, tf)
+            await frame_chart_like_30m(page, tf)
             await collapse_side_panel(page)
 
             out_path = SCREENSHOT_DIR / f"{tf}.png"
