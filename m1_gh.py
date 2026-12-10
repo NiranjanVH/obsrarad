@@ -11,14 +11,14 @@ SCREENSHOT_DIR = Path("screenshot")
 AUTH_FILE = Path("coinglass_auth.json")
 VIEWPORT = {"width": 2400, "height": 1148}
 
-# Positive delta_y zooms OUT slightly; negative delta_y zooms IN slightly.
+# Small, controlled steps (delta_y = 60 zooms out gently; -60 zooms in gently).
 TF_ZOOM_CONFIG = {
-    "5m":  {"wheel_steps": 5, "delta_y": 120, "pan_dx": 0},
-    "15m": {"wheel_steps": 3, "delta_y": 120, "pan_dx": 0},
-    "30m": {"wheel_steps": 2, "delta_y": 120, "pan_dx": 0},
-    "1H":  {"wheel_steps": 4, "delta_y": 120, "pan_dx": 0},
-    "4H":  {"wheel_steps": 4, "delta_y": 120, "pan_dx": 0},
-    "1D":  {"wheel_steps": 2, "delta_y": 120, "pan_dx": 0},
+    "5m":  {"wheel_steps": 0, "delta_y": 60, "pan_dx": 0},
+    "15m": {"wheel_steps": 1, "delta_y": 60, "pan_dx": 0},
+    "30m": {"wheel_steps": 1, "delta_y": 60, "pan_dx": 0},
+    "1H":  {"wheel_steps": 1, "delta_y": 60, "pan_dx": 0},
+    "4H":  {"wheel_steps": 1, "delta_y": 60, "pan_dx": 0},
+    "1D":  {"wheel_steps": 1, "delta_y": 60, "pan_dx": 0},
 }
 
 
@@ -120,7 +120,6 @@ async def select_timeframe(page, tf: str) -> bool:
             await wait_for_timeframe_applied(page, tf)
             return True
 
-    # Direct locator fallback for 5m or other timeframe buttons in the top bar
     loc = page.locator("button, div, span").filter(has_text=f"^{tf}$").first
     if await loc.count() > 0:
         await loc.click(force=True)
@@ -132,7 +131,7 @@ async def select_timeframe(page, tf: str) -> bool:
 
 
 async def zoom_timeframe(page, tf: str) -> None:
-    cfg = TF_ZOOM_CONFIG.get(tf, {"wheel_steps": 0, "delta_y": 120, "pan_dx": 0})
+    cfg = TF_ZOOM_CONFIG.get(tf, {"wheel_steps": 0, "delta_y": 60, "pan_dx": 0})
     chart_x, chart_y = 1100, 260
     await page.mouse.move(chart_x, chart_y, steps=3)
 
