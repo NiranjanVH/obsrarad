@@ -11,15 +11,15 @@ SCREENSHOT_DIR = Path("screenshot")
 AUTH_FILE = Path("coinglass_auth.json")
 VIEWPORT = {"width": 2400, "height": 1148}
 
-# Tune wheel steps per timeframe to match the zoom level in image_19103d.jpg.
-# Positive deltaY zooms out (shows more history), negative zooms in (closer candles).
+# Negative delta_y zooms IN (larger, clearer candles like image_22fd26.jpg).
+# Positive delta_y zooms OUT (more candles). Adjust steps per TF if needed.
 TF_ZOOM_CONFIG = {
-    "5m":  {"wheel_steps": 0,  "delta_y": -80, "pan_dx": 0},
-    "15m": {"wheel_steps": 2,  "delta_y": -80, "pan_dx": 0},
-    "30m": {"wheel_steps": 4,  "delta_y": -80, "pan_dx": 0},
-    "1H":  {"wheel_steps": 6,  "delta_y": -80, "pan_dx": 0},
-    "4H":  {"wheel_steps": 8,  "delta_y": -80, "pan_dx": 0},
-    "1D":  {"wheel_steps": 10, "delta_y": -80, "pan_dx": 0},
+    "5m":  {"wheel_steps": 0, "delta_y": -100, "pan_dx": 0},
+    "15m": {"wheel_steps": 3, "delta_y": -100, "pan_dx": 0},
+    "30m": {"wheel_steps": 5, "delta_y": -100, "pan_dx": 0},
+    "1H":  {"wheel_steps": 7, "delta_y": -100, "pan_dx": 0},
+    "4H":  {"wheel_steps": 6, "delta_y": -100, "pan_dx": 0},
+    "1D":  {"wheel_steps": 8, "delta_y": -100, "pan_dx": 0},
 }
 
 
@@ -55,13 +55,12 @@ async def collapse_side_panel(page) -> None:
             break
 
 
-async def wait_for_timeframe_applied(page, tf: str, timeout_ms: int = 8000) -> bool:
-    """Wait until the chart header/watermark reflects the requested timeframe."""
+async def wait_for_timeframe_applied(page, tf: str, timeout_ms: int = 10000) -> bool:
     target_tokens = {tf.lower()}
     if tf.endswith("H") and tf[:-1].isdigit():
         target_tokens.add(f"{tf[:-1].lower()}h")
-    elif tf.endswith("m") and tf[:-1].isdigit():
-        target_tokens.add(tf.lower())
+    elif tf.endswith("D") and tf[:-1].isdigit():
+        target_tokens.add(f"{tf[:-1].lower()}d")
 
     elapsed = 0
     step = 250
@@ -74,17 +73,16 @@ async def wait_for_timeframe_applied(page, tf: str, timeout_ms: int = 8000) -> b
             list(target_tokens),
         )
         if matched:
-            await page.wait_for_timeout(1200)
+            await page.wait_for_timeout(1500)
             return True
         await page.wait_for_timeout(step)
         elapsed += step
 
-    await page.wait_for_timeout(1500)
+    await page.wait_for_timeout(1800)
     return False
 
 
 async def select_timeframe(page, tf: str) -> bool:
-    # CoinGlass top bar typically displays lowercase "1h", "4h", "1d", "5m", "15m", "30m"
     variants = [tf]
     if tf.endswith("H") and len(tf) > 1 and tf[:-1].isdigit():
         variants.insert(0, f"{tf[:-1]}h")
@@ -99,7 +97,6 @@ async def select_timeframe(page, tf: str) -> bool:
                 for (const el of nodes) {
                     const rect = el.getBoundingClientRect();
                     if (rect.width === 0 || rect.height === 0 || rect.top > 150) continue;
-                    // Avoid matching the entire top toolbar container
                     if (rect.width > 120 || rect.height > 60) continue;
                     const ownText = Array.from(el.childNodes)
                         .filter(n => n.nodeType === Node.TEXT_NODE)
@@ -123,35 +120,25 @@ async def select_timeframe(page, tf: str) -> bool:
     return False
 
 
-async def reset_and_frame_chart(page, tf: str) -> None:
-    cfg = TF_ZOOM_CONFIG.get(tf, {"wheel_steps": 0, "delta_y": -80, "pan_dx": 0})
-    chart_x, chart_y = 1100, 360
-
+async def frame_chart_like_5m(page, tf: str) -> None:
+    cfg = TF_ZOOM_CONFIG.get(tf, {"wheel_steps": 0, "delta_y": -100, "pan_dx": 0})
+    # Hover inside the upper price chart area without double-clicking or pressing Alt+R
+    chart_x, chart_y = 1100, 260
     await page.mouse.move(chart_x, chart_y, steps=3)
 
-    # Reset chart scale/position via double-click + TradingView/Legend reset shortcut (Alt+R)
-    await page.mouse.dblclick(chart_x, chart_y)
-    await page.wait_for_timeout(200)
-    await page.keyboard.press("Alt+r")
-    await page.wait_for_timeout(500)
+    for _ in range(cfg["wheel_steps"]):
+        await page.mouse.wheel(0, cfg["delta_y"])
+        await page.wait_for_timeout(40)
 
-    steps = cfg["wheel_steps"]
-    delta_y = cfg["delta_y"]
-    for _ in range(steps):
-        await page.mouse.wheel(0, delta_y)
-        await page.wait_for_timeout(35)
-
-    pan_dx = cfg["pan_dx"]
-    if pan_dx != 0:
+    if cfg["pan_dx"] != 0:
         await page.mouse.move(chart_x, chart_y, steps=3)
         await page.mouse.down()
-        await page.mouse.move(chart_x + pan_dx, chart_y, steps=6)
+        await page.mouse.move(chart_x + cfg["pan_dx"], chart_y, steps=6)
         await page.mouse.up()
         await page.wait_for_timeout(250)
 
-    # Move cursor away so crosshair/hover tooltips don't clutter the screenshot
     await page.mouse.move(10, 10, steps=2)
-    await page.wait_for_timeout(600)
+    await page.wait_for_timeout(800)
 
 
 async def run_capture() -> None:
@@ -184,7 +171,7 @@ async def run_capture() -> None:
             print(f"Capturing timeframe: {tf}")
             await select_timeframe(page, tf)
             await collapse_side_panel(page)
-            await reset_and_frame_chart(page, tf)
+            await frame_chart_like_5m(page, tf)
             await collapse_side_panel(page)
 
             out_path = SCREENSHOT_DIR / f"{tf}.png"
