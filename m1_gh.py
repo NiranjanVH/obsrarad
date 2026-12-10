@@ -18,8 +18,8 @@ AUTH_FILE = Path("coinglass_auth.json")
 VIEWPORT = {"width": 2400, "height": 1148}
 
 # Light horizontal chart pan
-PAN_DISTANCE = 40
-PAN_STEPS = 8
+PAN_DISTANCE = 90
+PAN_STEPS = 16
 
 # Main chart coordinates
 CHART_X = 1100
