@@ -11,18 +11,9 @@ SCREENSHOT_DIR = Path("screenshot")
 AUTH_FILE = Path("coinglass_auth.json")
 VIEWPORT = {"width": 2400, "height": 1148}
 
-# Independent zoom/pan per timeframe:
-# - delta_y > 0 zooms OUT (shows more candles / smaller blocks)
-# - delta_y < 0 zooms IN  (shows fewer candles / larger spacing)
-# - pan_dx > 0 drags chart right (shows earlier history), pan_dx < 0 drags left (shows recent)
-TF_ZOOM_CONFIG = {
-    "5m":  {"wheel_steps": 4, "delta_y": 120,  "pan_dx": 0},
-    "15m": {"wheel_steps": 3, "delta_y": 120,  "pan_dx": 0},
-    "30m": {"wheel_steps": 5, "delta_y": -100, "pan_dx": 0},
-    "1H":  {"wheel_steps": 4, "delta_y": 120,  "pan_dx": 0},
-    "4H":  {"wheel_steps": 5, "delta_y": 120,  "pan_dx": 0},
-    "1D":  {"wheel_steps": 8, "delta_y": 120,  "pan_dx": 0},
-}
+# Small scroll adjustment after Alt+R to match image_24cb38.jpg
+SCROLL_STEPS = 2
+SCROLL_DELTA_Y = -80
 
 
 def restore_coinglass_auth() -> None:
@@ -127,27 +118,18 @@ async def select_timeframe(page, tf: str) -> bool:
     return False
 
 
-async def zoom_timeframe(page, tf: str) -> None:
-    cfg = TF_ZOOM_CONFIG.get(tf, {"wheel_steps": 0, "delta_y": 120, "pan_dx": 0})
-    chart_x, chart_y = 1100, 260
+async def reset_and_scroll_chart(page) -> None:
+    chart_x, chart_y = 1100, 320
     await page.mouse.move(chart_x, chart_y, steps=3)
+    await page.keyboard.press("Alt+r")
+    await page.wait_for_timeout(600)
 
-    steps = cfg["wheel_steps"]
-    delta_y = cfg["delta_y"]
-    for _ in range(steps):
-        await page.mouse.wheel(0, delta_y)
-        await page.wait_for_timeout(45)
-
-    pan_dx = cfg["pan_dx"]
-    if pan_dx != 0:
-        await page.mouse.move(chart_x, chart_y, steps=3)
-        await page.mouse.down()
-        await page.mouse.move(chart_x + pan_dx, chart_y, steps=6)
-        await page.mouse.up()
-        await page.wait_for_timeout(250)
+    for _ in range(SCROLL_STEPS):
+        await page.mouse.wheel(0, SCROLL_DELTA_Y)
+        await page.wait_for_timeout(50)
 
     await page.mouse.move(10, 10, steps=2)
-    await page.wait_for_timeout(900)
+    await page.wait_for_timeout(800)
 
 
 async def run_capture() -> None:
@@ -175,12 +157,13 @@ async def run_capture() -> None:
         await page.wait_for_timeout(6000)
 
         await collapse_side_panel(page)
+        await reset_and_scroll_chart(page)
 
         for tf in TIMEFRAMES:
             print(f"Capturing timeframe: {tf}")
             await select_timeframe(page, tf)
             await collapse_side_panel(page)
-            await zoom_timeframe(page, tf)
+            await reset_and_scroll_chart(page)
             await collapse_side_panel(page)
 
             out_path = SCREENSHOT_DIR / f"{tf}.png"
