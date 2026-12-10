@@ -10,7 +10,7 @@ from playwright_stealth import Stealth
 
 URL = "https://legend.coinglass.com/chart/2kvE647a"
 
-TIMEFRAMES = ["5m", "15m", "30m", "1H", "4H", "1D"]
+TIMEFRAMES = ["5m", "15m", "30m", "1H", "4H"]
 
 SCREENSHOT_DIR = Path("screenshot")
 AUTH_FILE = Path("coinglass_auth.json")
