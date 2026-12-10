@@ -23,12 +23,12 @@ VIEWPORT = {"width": 2400, "height": 1148}
 # ==========================================
 
 PAN_SETTINGS = {
-    "5m":  {"distance": 90,  "steps": 16},
-    "15m": {"distance": 100, "steps": 16},
-    "30m": {"distance": 110, "steps": 18},
-    "1H":  {"distance": 120, "steps": 20},
-    "4H":  {"distance": 140, "steps": 22},
-    "1D":  {"distance": 160, "steps": 24},
+    "5m":  {"distance": 190,  "steps": 16},
+    "15m": {"distance": 200, "steps": 16},
+    "30m": {"distance": 210, "steps": 18},
+    "1H":  {"distance": 220, "steps": 20},
+    "4H":  {"distance": 240, "steps": 22},
+    "1D":  {"distance": 260, "steps": 24},
 }
 
 
