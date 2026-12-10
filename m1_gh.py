@@ -11,9 +11,9 @@ SCREENSHOT_DIR = Path("screenshot")
 AUTH_FILE = Path("coinglass_auth.json")
 VIEWPORT = {"width": 2400, "height": 1148}
 
-# Small scroll adjustment after Alt+R to match image_24cb38.jpg
-SCROLL_STEPS = 2
-SCROLL_DELTA_Y = -80
+# Light horizontal scroll left after Alt+R (negative delta_x scrolls left)
+SCROLL_LEFT_STEPS = 2
+SCROLL_LEFT_DELTA_X = -80
 
 
 def restore_coinglass_auth() -> None:
@@ -114,18 +114,24 @@ async def select_timeframe(page, tf: str) -> bool:
             await wait_for_timeframe_applied(page, tf)
             return True
 
+    loc = page.locator("button, div, span").filter(has_text=f"^{tf}$").first
+    if await loc.count() > 0:
+        await loc.click(force=True)
+        await wait_for_timeframe_applied(page, tf)
+        return True
+
     print(f"[!] Could not select timeframe {tf}")
     return False
 
 
-async def reset_and_scroll_chart(page) -> None:
+async def reset_and_scroll_left(page) -> None:
     chart_x, chart_y = 1100, 320
     await page.mouse.move(chart_x, chart_y, steps=3)
     await page.keyboard.press("Alt+r")
     await page.wait_for_timeout(600)
 
-    for _ in range(SCROLL_STEPS):
-        await page.mouse.wheel(0, SCROLL_DELTA_Y)
+    for _ in range(SCROLL_LEFT_STEPS):
+        await page.mouse.wheel(SCROLL_LEFT_DELTA_X, 0)
         await page.wait_for_timeout(50)
 
     await page.mouse.move(10, 10, steps=2)
@@ -157,13 +163,13 @@ async def run_capture() -> None:
         await page.wait_for_timeout(6000)
 
         await collapse_side_panel(page)
-        await reset_and_scroll_chart(page)
+        await reset_and_scroll_left(page)
 
         for tf in TIMEFRAMES:
             print(f"Capturing timeframe: {tf}")
             await select_timeframe(page, tf)
             await collapse_side_panel(page)
-            await reset_and_scroll_chart(page)
+            await reset_and_scroll_left(page)
             await collapse_side_panel(page)
 
             out_path = SCREENSHOT_DIR / f"{tf}.png"
