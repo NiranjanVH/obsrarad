@@ -17,16 +17,32 @@ AUTH_FILE = Path("coinglass_auth.json")
 
 VIEWPORT = {"width": 2400, "height": 1148}
 
-# Light horizontal chart pan
-PAN_DISTANCE = 90
-PAN_STEPS = 16
+
+# ==========================================
+# TIMEFRAME-SPECIFIC PAN SETTINGS
+# ==========================================
+
+PAN_SETTINGS = {
+    "5m":  {"distance": 90,  "steps": 16},
+    "15m": {"distance": 100, "steps": 16},
+    "30m": {"distance": 110, "steps": 18},
+    "1H":  {"distance": 120, "steps": 20},
+    "4H":  {"distance": 140, "steps": 22},
+    "1D":  {"distance": 160, "steps": 24},
+}
+
 
 # Main chart coordinates
 CHART_X = 1100
 CHART_Y = 180
 
 
+# ==========================================
+# RESTORE AUTHENTICATION
+# ==========================================
+
 def restore_coinglass_auth() -> None:
+
     secret_b64 = os.getenv("COINGLASS_AUTH_BASE64", "").strip()
 
     if secret_b64:
@@ -34,12 +50,17 @@ def restore_coinglass_auth() -> None:
         print("Restored coinglass_auth.json from COINGLASS_AUTH_BASE64.")
 
 
+# ==========================================
+# COLLAPSE SIDE PANEL
+# ==========================================
+
 async def collapse_side_panel(page) -> None:
 
     for _ in range(2):
 
         collapsed = await page.evaluate(
             """() => {
+
                 const sep = document.querySelector(
                     "[data-dock='side'] [role='separator']"
                 );
@@ -75,6 +96,10 @@ async def collapse_side_panel(page) -> None:
             break
 
 
+# ==========================================
+# WAIT FOR TIMEFRAME
+# ==========================================
+
 async def wait_for_timeframe_applied(
     page,
     tf: str,
@@ -96,6 +121,7 @@ async def wait_for_timeframe_applied(
 
         matched = await page.evaluate(
             """(toks) => {
+
                 const txt = (document.body.innerText || "").toLowerCase();
 
                 return toks.some(t =>
@@ -103,6 +129,7 @@ async def wait_for_timeframe_applied(
                     txt.includes(`btcusdt ${t}`) ||
                     txt.includes(`${t} · binance`)
                 );
+
             }""",
             tokens,
         )
@@ -118,6 +145,10 @@ async def wait_for_timeframe_applied(
     return False
 
 
+# ==========================================
+# SELECT TIMEFRAME
+# ==========================================
+
 async def select_timeframe(page, tf: str) -> bool:
 
     candidates = [tf.lower()]
@@ -132,6 +163,7 @@ async def select_timeframe(page, tf: str) -> bool:
 
         clicked = await page.evaluate(
             """(want) => {
+
                 const nodes = Array.from(
                     document.querySelectorAll("button, div, span, a")
                 );
@@ -167,6 +199,7 @@ async def select_timeframe(page, tf: str) -> bool:
                 }
 
                 return false;
+
             }""",
             cand,
         )
@@ -185,22 +218,46 @@ async def select_timeframe(page, tf: str) -> bool:
         return True
 
     print(f"[!] Could not select timeframe {tf}")
+
     return False
 
 
-async def reset_and_scroll_left(page) -> None:
+# ==========================================
+# RESET + TIMEFRAME-SPECIFIC PAN
+# ==========================================
 
-    # 1. Move mouse over main BTC chart
-    await page.mouse.move(CHART_X, CHART_Y, steps=2)
+async def reset_and_scroll_left(page, tf: str) -> None:
+
+    # Get individual pan settings
+    settings = PAN_SETTINGS.get(
+        tf,
+        {"distance": 90, "steps": 16}
+    )
+
+    pan_distance = settings["distance"]
+    pan_steps = settings["steps"]
+
+    print(
+        f"[PAN] {tf} | "
+        f"Distance: {pan_distance}px | "
+        f"Steps: {pan_steps}"
+    )
+
+    # Move mouse over main BTC chart
+    await page.mouse.move(
+        CHART_X,
+        CHART_Y,
+        steps=2
+    )
 
     await page.wait_for_timeout(200)
 
-    # 2. Reset chart using Alt + R
+    # Reset chart using Alt + R
     await page.keyboard.press("Alt+r")
 
     await page.wait_for_timeout(1200)
 
-    # 3. Light horizontal drag instead of mouse wheel
+    # Apply timeframe-specific horizontal pan
     try:
 
         await page.mouse.move(CHART_X, CHART_Y)
@@ -208,29 +265,35 @@ async def reset_and_scroll_left(page) -> None:
         await page.mouse.down()
 
         await page.mouse.move(
-            CHART_X - PAN_DISTANCE,
+            CHART_X - pan_distance,
             CHART_Y,
-            steps=PAN_STEPS
+            steps=pan_steps
         )
 
         await page.wait_for_timeout(200)
 
     finally:
 
-        # Always release mouse
         await page.mouse.up()
 
-    # 4. Move mouse away from chart
+    # Move mouse away from chart
     await page.mouse.move(10, 10, steps=2)
 
     await page.wait_for_timeout(800)
 
 
+# ==========================================
+# MAIN SCREENSHOT CAPTURE
+# ==========================================
+
 async def run_capture() -> None:
 
     restore_coinglass_auth()
 
-    SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
+    SCREENSHOT_DIR.mkdir(
+        parents=True,
+        exist_ok=True
+    )
 
     async with Stealth().use_async(async_playwright()) as p:
 
@@ -264,13 +327,12 @@ async def run_capture() -> None:
         # Initial side panel collapse
         await collapse_side_panel(page)
 
-        # Initial chart reset and light pan
-        await reset_and_scroll_left(page)
-
-        # Capture all timeframes
+        # Capture each timeframe
         for tf in TIMEFRAMES:
 
-            print(f"\nCapturing timeframe: {tf}")
+            print(f"\n{'=' * 45}")
+            print(f"Capturing timeframe: {tf}")
+            print(f"{'=' * 45}")
 
             # Select timeframe
             selected = await select_timeframe(page, tf)
@@ -281,12 +343,12 @@ async def run_capture() -> None:
 
             await collapse_side_panel(page)
 
-            # Reset + light horizontal pan
-            await reset_and_scroll_left(page)
+            # Reset + individual timeframe pan
+            await reset_and_scroll_left(page, tf)
 
             await collapse_side_panel(page)
 
-            # Screenshot
+            # Save screenshot
             out_path = SCREENSHOT_DIR / f"{tf}.png"
 
             await page.screenshot(
@@ -301,6 +363,10 @@ async def run_capture() -> None:
 
     print("\nAll screenshots completed!")
 
+
+# ==========================================
+# ENTRY POINT
+# ==========================================
 
 if __name__ == "__main__":
     asyncio.run(run_capture())
