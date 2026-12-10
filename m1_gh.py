@@ -11,16 +11,14 @@ SCREENSHOT_DIR = Path("screenshot")
 AUTH_FILE = Path("coinglass_auth.json")
 VIEWPORT = {"width": 2400, "height": 1148}
 
-# Gentle per-timeframe zoom config:
-# - delta_y > 0 zooms OUT slightly; delta_y < 0 zooms IN slightly
-# - Adjust wheel_steps by +/- 1 per timeframe once you inspect the output
+# Negative delta_y zooms IN (larger candles); positive delta_y zooms OUT (more candles).
 TF_ZOOM_CONFIG = {
-    "5m":  {"wheel_steps": 0, "delta_y": 60, "pan_dx": 0},
-    "15m": {"wheel_steps": 1, "delta_y": 60, "pan_dx": 0},
-    "30m": {"wheel_steps": 1, "delta_y": 60, "pan_dx": 0},
-    "1H":  {"wheel_steps": 1, "delta_y": 60, "pan_dx": 0},
-    "4H":  {"wheel_steps": 1, "delta_y": 60, "pan_dx": 0},
-    "1D":  {"wheel_steps": 1, "delta_y": 60, "pan_dx": 0},
+    "5m":  {"wheel_steps": 6, "delta_y": -100, "pan_dx": 0},
+    "15m": {"wheel_steps": 3, "delta_y": -100, "pan_dx": 0},
+    "30m": {"wheel_steps": 5, "delta_y": -100, "pan_dx": 0},
+    "1H":  {"wheel_steps": 2, "delta_y": 100,  "pan_dx": 0},
+    "4H":  {"wheel_steps": 3, "delta_y": 100,  "pan_dx": 0},
+    "1D":  {"wheel_steps": 6, "delta_y": 100,  "pan_dx": 0},
 }
 
 
@@ -56,60 +54,55 @@ async def collapse_side_panel(page) -> None:
             break
 
 
-async def wait_for_timeframe_applied(page, tf: str, timeout_ms: int = 12000) -> bool:
-    tokens = [tf.lower()]
+async def wait_for_timeframe_applied(page, tf: str, timeout_ms: int = 10000) -> bool:
+    target_tokens = {tf.lower()}
     if tf.endswith("H") and tf[:-1].isdigit():
-        tokens.append(f"{tf[:-1].lower()}h")
+        target_tokens.add(f"{tf[:-1].lower()}h")
     elif tf.endswith("D") and tf[:-1].isdigit():
-        tokens.append(f"{tf[:-1].lower()}d")
+        target_tokens.add(f"{tf[:-1].lower()}d")
 
     elapsed = 0
     step = 250
     while elapsed < timeout_ms:
         matched = await page.evaluate(
-            """(toks) => {
-                const txt = (document.body.innerText || "").toLowerCase();
-                return toks.some(t =>
-                    txt.includes(`btcusdt · ${t}`) ||
-                    txt.includes(`btcusdt ${t}`) ||
-                    txt.includes(`${t} · binance`)
-                );
+            """(tokens) => {
+                const bodyText = (document.body.innerText || "").toLowerCase();
+                return tokens.some(t => bodyText.includes(`btcusdt · ${t}`) || bodyText.includes(`btcusdt ${t}`));
             }""",
-            tokens,
+            list(target_tokens),
         )
         if matched:
-            await page.wait_for_timeout(1800)
+            await page.wait_for_timeout(1500)
             return True
         await page.wait_for_timeout(step)
         elapsed += step
 
-    await page.wait_for_timeout(2000)
+    await page.wait_for_timeout(1800)
     return False
 
 
 async def select_timeframe(page, tf: str) -> bool:
-    candidates = [tf.lower()]
+    variants = [tf]
     if tf.endswith("H") and len(tf) > 1 and tf[:-1].isdigit():
-        candidates.insert(0, f"{tf[:-1].lower()}h")
+        variants.insert(0, f"{tf[:-1]}h")
     elif tf.endswith("D") and len(tf) > 1 and tf[:-1].isdigit():
-        candidates.insert(0, f"{tf[:-1].lower()}d")
+        variants.insert(0, f"{tf[:-1]}d")
 
-    for cand in candidates:
+    for cand in variants:
         clicked = await page.evaluate(
-            """(want) => {
+            """(target) => {
+                const want = target.trim().toLowerCase();
                 const nodes = Array.from(document.querySelectorAll("button, div, span, a"));
                 for (const el of nodes) {
                     const rect = el.getBoundingClientRect();
                     if (rect.width === 0 || rect.height === 0 || rect.top > 150) continue;
-                    if (rect.width > 110 || rect.height > 55) continue;
-                    const directText = Array.from(el.childNodes)
+                    if (rect.width > 120 || rect.height > 60) continue;
+                    const ownText = Array.from(el.childNodes)
                         .filter(n => n.nodeType === Node.TEXT_NODE)
-                        .map(n => (n.textContent || "").trim().toLowerCase())
-                        .join(" ")
-                        .trim();
-                    const fullText = ((el.innerText || el.textContent || "").trim()).toLowerCase();
-                    const label = directText || fullText;
-                    if (label === want) {
+                        .map(n => n.textContent.trim().toLowerCase())
+                        .join(" ");
+                    const txt = (ownText || (el.innerText || "").trim().toLowerCase());
+                    if (txt === want) {
                         el.click();
                         return true;
                     }
@@ -122,38 +115,28 @@ async def select_timeframe(page, tf: str) -> bool:
             await wait_for_timeframe_applied(page, tf)
             return True
 
-    # Fallback locator in the top toolbar
-    loc = page.locator("button, div, span").filter(has_text=f"^{tf}$").first
-    if await loc.count() > 0:
-        await loc.click(force=True)
-        await wait_for_timeframe_applied(page, tf)
-        return True
-
     print(f"[!] Could not select timeframe {tf}")
     return False
 
 
-async def zoom_timeframe(page, tf: str) -> None:
-    cfg = TF_ZOOM_CONFIG.get(tf, {"wheel_steps": 0, "delta_y": 60, "pan_dx": 0})
+async def frame_chart_like_30m(page, tf: str) -> None:
+    cfg = TF_ZOOM_CONFIG.get(tf, {"wheel_steps": 0, "delta_y": -100, "pan_dx": 0})
     chart_x, chart_y = 1100, 260
     await page.mouse.move(chart_x, chart_y, steps=3)
 
-    steps = cfg["wheel_steps"]
-    delta_y = cfg["delta_y"]
-    for _ in range(steps):
-        await page.mouse.wheel(0, delta_y)
-        await page.wait_for_timeout(45)
+    for _ in range(cfg["wheel_steps"]):
+        await page.mouse.wheel(0, cfg["delta_y"])
+        await page.wait_for_timeout(40)
 
-    pan_dx = cfg["pan_dx"]
-    if pan_dx != 0:
+    if cfg["pan_dx"] != 0:
         await page.mouse.move(chart_x, chart_y, steps=3)
         await page.mouse.down()
-        await page.mouse.move(chart_x + pan_dx, chart_y, steps=6)
+        await page.mouse.move(chart_x + cfg["pan_dx"], chart_y, steps=6)
         await page.mouse.up()
         await page.wait_for_timeout(250)
 
     await page.mouse.move(10, 10, steps=2)
-    await page.wait_for_timeout(900)
+    await page.wait_for_timeout(800)
 
 
 async def run_capture() -> None:
@@ -186,7 +169,7 @@ async def run_capture() -> None:
             print(f"Capturing timeframe: {tf}")
             await select_timeframe(page, tf)
             await collapse_side_panel(page)
-            await zoom_timeframe(page, tf)
+            await frame_chart_like_30m(page, tf)
             await collapse_side_panel(page)
 
             out_path = SCREENSHOT_DIR / f"{tf}.png"
