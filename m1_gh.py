@@ -3,8 +3,10 @@ import asyncio
 import base64
 import os
 from pathlib import Path
+
 from playwright.async_api import async_playwright
 from playwright_stealth import Stealth
+
 
 URL = "https://legend.coinglass.com/chart/2kvE647a"
 
@@ -15,9 +17,13 @@ AUTH_FILE = Path("coinglass_auth.json")
 
 VIEWPORT = {"width": 2400, "height": 1148}
 
-# Very light horizontal scroll after Alt+R
-SCROLL_LEFT_STEPS = 2
-SCROLL_LEFT_DELTA_X = -40
+# Light horizontal chart pan
+PAN_DISTANCE = 40
+PAN_STEPS = 8
+
+# Main chart coordinates
+CHART_X = 1100
+CHART_Y = 180
 
 
 def restore_coinglass_auth() -> None:
@@ -29,7 +35,9 @@ def restore_coinglass_auth() -> None:
 
 
 async def collapse_side_panel(page) -> None:
+
     for _ in range(2):
+
         collapsed = await page.evaluate(
             """() => {
                 const sep = document.querySelector(
@@ -129,6 +137,7 @@ async def select_timeframe(page, tf: str) -> bool:
                 );
 
                 for (const el of nodes) {
+
                     const rect = el.getBoundingClientRect();
 
                     if (
@@ -181,23 +190,40 @@ async def select_timeframe(page, tf: str) -> bool:
 
 async def reset_and_scroll_left(page) -> None:
 
-    chart_x, chart_y = 1100, 320
+    # 1. Move mouse over main BTC chart
+    await page.mouse.move(CHART_X, CHART_Y, steps=2)
 
-    # Move mouse over chart
-    await page.mouse.move(chart_x, chart_y, steps=2)
+    await page.wait_for_timeout(200)
 
-    # Reset chart using Alt+R
+    # 2. Reset chart using Alt + R
     await page.keyboard.press("Alt+r")
-    await page.wait_for_timeout(800)
 
-    # Light horizontal scroll only
-    for _ in range(SCROLL_LEFT_STEPS):
-        await page.mouse.wheel(SCROLL_LEFT_DELTA_X, 0)
-        await page.wait_for_timeout(100)
+    await page.wait_for_timeout(1200)
 
-    # Move mouse away from chart
+    # 3. Light horizontal drag instead of mouse wheel
+    try:
+
+        await page.mouse.move(CHART_X, CHART_Y)
+
+        await page.mouse.down()
+
+        await page.mouse.move(
+            CHART_X - PAN_DISTANCE,
+            CHART_Y,
+            steps=PAN_STEPS
+        )
+
+        await page.wait_for_timeout(200)
+
+    finally:
+
+        # Always release mouse
+        await page.mouse.up()
+
+    # 4. Move mouse away from chart
     await page.mouse.move(10, 10, steps=2)
-    await page.wait_for_timeout(500)
+
+    await page.wait_for_timeout(800)
 
 
 async def run_capture() -> None:
@@ -235,24 +261,32 @@ async def run_capture() -> None:
 
         await page.wait_for_timeout(6000)
 
+        # Initial side panel collapse
         await collapse_side_panel(page)
 
-        # Initial chart reset and light scroll
+        # Initial chart reset and light pan
         await reset_and_scroll_left(page)
 
+        # Capture all timeframes
         for tf in TIMEFRAMES:
 
-            print(f"Capturing timeframe: {tf}")
+            print(f"\nCapturing timeframe: {tf}")
 
-            await select_timeframe(page, tf)
+            # Select timeframe
+            selected = await select_timeframe(page, tf)
+
+            if not selected:
+                print(f"[!] Skipping {tf}: timeframe selection failed")
+                continue
 
             await collapse_side_panel(page)
 
-            # Reset + light horizontal scroll
+            # Reset + light horizontal pan
             await reset_and_scroll_left(page)
 
             await collapse_side_panel(page)
 
+            # Screenshot
             out_path = SCREENSHOT_DIR / f"{tf}.png"
 
             await page.screenshot(
@@ -260,10 +294,12 @@ async def run_capture() -> None:
                 full_page=False
             )
 
-            print(f"Saved {out_path}")
+            print(f"[+] Saved: {out_path}")
 
         await context.close()
         await browser.close()
+
+    print("\nAll screenshots completed!")
 
 
 if __name__ == "__main__":
